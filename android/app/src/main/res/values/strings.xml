@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="starting">正在启动 LearnHarness…</string>
+    <string name="unpacking">正在启动 LearnHarness…\n首次启动需解压本地学习服务，请稍候。</string>
+    <string name="interrupted">LearnHarness 启动中断\n\n%1$s\n\n点击重试</string>
+    <string name="loading_page">正在加载本地页面…\nWebView %1$s</string>
+    <string name="runtime_channel">本地学习服务</string>
+    <string name="runtime_active">本地学习服务正在运行</string>
+</resources>

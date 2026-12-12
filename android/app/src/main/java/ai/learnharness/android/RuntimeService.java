@@ -31,11 +31,17 @@ public class RuntimeService extends Service {
         failure = null;
         ready = false;
         NotificationManager manager = getSystemService(NotificationManager.class);
-        manager.createNotificationChannel(new NotificationChannel("runtime", "Learning sessions", NotificationManager.IMPORTANCE_LOW));
+        manager.createNotificationChannel(new NotificationChannel("runtime", getString(R.string.runtime_channel), NotificationManager.IMPORTANCE_LOW));
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        startForeground(1, new Notification.Builder(this, "runtime").setSmallIcon(ai.learnharness.android.R.drawable.ic_stat_learnharness)
-            .setContentTitle("LearnHarness").setContentText("Your learning server is running on this phone")
-            .setContentIntent(open).setOngoing(true).build());
+        try {
+            startForeground(1, new Notification.Builder(this, "runtime").setSmallIcon(ai.learnharness.android.R.drawable.ic_stat_learnharness)
+                .setContentTitle("LearnHarness").setContentText(getString(R.string.runtime_active))
+                .setContentIntent(open).setOngoing(true).build());
+        } catch (IllegalStateException | SecurityException error) {
+            failure = "系统未允许前台通知服务，请返回应用后重试。";
+            stopSelf();
+            return;
+        }
         new Thread(this::startRuntime, "learnharness-runtime").start();
     }
 

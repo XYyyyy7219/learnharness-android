@@ -44,7 +44,7 @@ public class MainActivity extends Activity {
         });
         setContentView(root);
         status = new TextView(this);
-        status.setText("正在启动 LearnHarness…");
+        status.setText(R.string.starting);
         status.setTextColor(Color.rgb(230, 230, 230));
         status.setGravity(Gravity.CENTER);
         status.setPadding(32, 32, 32, 32);
@@ -52,15 +52,20 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) Api33.register(this);
     }
 
-    @android.annotation.TargetApi(33)
     private static class Api33 {
         static void register(MainActivity activity) {
+            if (Build.VERSION.SDK_INT < 33) return;
             activity.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, activity::handleBack);
         }
     }
 
-    @Override public void onBackPressed() { handleBack(); }
+    // Only the API 31–32 fallback. API 33+ gestures use the dispatcher registered in onCreate.
+    @android.annotation.SuppressLint("GestureBackNavigation")
+    @Override public void onBackPressed() {
+        if (Build.VERSION.SDK_INT < 33) handleBack();
+        else super.onBackPressed();
+    }
 
     private void handleBack() {
         WebView current = web;
@@ -81,7 +86,7 @@ public class MainActivity extends Activity {
         super.onResume();
         resumed = true;
         RuntimeService.cancelIdleStop();
-        if (web != null && RuntimeService.ready && RuntimeService.token != null
+        if (web != null && !pageFailed && RuntimeService.ready && RuntimeService.token != null
                 && RuntimeService.token.equals(activeToken)) {
             handler.post(poll);
         } else {
@@ -105,7 +110,7 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(poll);
         releaseWebView();
         status.setOnClickListener(null);
-        status.setText("正在启动 LearnHarness…\n首次启动需解压本地学习服务，请稍候。");
+        status.setText(R.string.unpacking);
         status.setVisibility(View.VISIBLE);
         startDeadline = SystemClock.elapsedRealtime() + 180_000;
         try {
@@ -118,7 +123,7 @@ public class MainActivity extends Activity {
 
     private void showFailure(String detail) {
         handler.removeCallbacks(poll);
-        status.setText("LearnHarness 启动中断\n\n" + detail + "\n\n点击重试");
+        status.setText(getString(R.string.interrupted, detail));
         status.setVisibility(View.VISIBLE);
         status.setOnClickListener(v -> startWhenVisible());
     }
@@ -159,7 +164,7 @@ public class MainActivity extends Activity {
         pageFailed = false;
         web = new WebView(this);
         android.content.pm.PackageInfo engine = WebView.getCurrentWebViewPackage();
-        status.setText("正在加载本地页面…\nWebView " + (engine == null ? "未知" : engine.versionName));
+        status.setText(getString(R.string.loading_page, engine == null ? "未知" : engine.versionName));
         web.setBackgroundColor(Color.rgb(20, 20, 20));
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
