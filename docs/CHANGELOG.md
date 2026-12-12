@@ -8,3 +8,7 @@
 - 更新七个失效的 Termux 包引用，锁定 Node.js 26.14.0。手动云构建检查测试、签名、包信息、ARM64 导入符号、16 KB 对齐、服务压缩包和哈希，上传 APK 与对应源码。
 - [首次构建](https://github.com/XYyyyy7219/learnharness-android/actions/runs/48999593617) 的 Lint 报 GestureBackNavigation。将旧回调明确限制在 API 31–32，单独注释兼容原因并仅对该方法抑制这条规则，保留 API 33+ 新回调。改用字符串资源，增加前台服务被拒绝时的错误处理。
 - 设备安装、离线冷启动、文件往返和持久化均需在目标平板验证。详见[交接记录](HANDOVER.md)。
+
+### 首个试装包
+
+[第二次构建](https://github.com/XYyyyy7219/learnharness-android/actions/runs/49000348330) 对应 3dbff63。Gradle、12 项云端测试、Lint、签名与原生库静态检查通过。本地重新验证了下载包及 API 31 签名。构建后追加离线校验工具、5 个负面测试和签名索引复核记录，未修改应用代码。当前只有构建和静态验证结果，真机状态待反馈。
