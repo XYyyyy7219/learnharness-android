@@ -49,3 +49,14 @@ sha256sum "$apk"
 - 成功作业提供 APK、对应提交的 source.zip、SHA256SUMS、commit.txt 及校验报告。报告单独上传 android-reports，含 Gradle、原生准备、Next 构建、JUnit 和 Lint 输出。保留三天，及时保存本地副本。调试签名由临时运行器生成，构建间不能保证证书相同。
 - 构建失败先看首个失败步骤和日志。Termux 404 时检查官方索引与锁文件，保留 SHA 校验。NDK 与 Rust 问题先确认实际版本、目标和链接器路径。遇到新 API 报错应修正调用边界，不能用全局忽略 Lint 处理。
 - 在 Windows 可单独执行 python -B -m unittest discover -s android/tests -v 以及 node --test tests/android-runtime.test.ts。抽象命名空间套接字测试放在 Linux。更多原始资料见[社区构建](community-android.md)和[桌面开发](community-development.md)。
+
+## 下载后独立检查
+
+先对照 GitHub Artifact 摘要验证外层 ZIP，解压后核对 SHA256SUMS。另用 [Google apksig 8.13.2](https://dl.google.com/dl/android/maven2/com/android/tools/build/apksig/8.13.2/apksig-8.13.2.jar) 在桌面端检查 API 31 验签结果和二进制清单。此库本次使用的 SHA-256 为 c070ed1394629d74641aa0906f60b2ffa1ee77e6366a1f93437f59717b1aeb89。VerifyDownload.java 是 JDK 17+ 工具，不会编进平板应用。
+
+```bash
+java --class-path apksig-8.13.2.jar android/VerifyDownload.java "$apk"
+python3 android/verify_apk.py --application-id ai.learnharness.android.matepad "$apk"
+```
+
+对比签名证书 SHA-256 与云端 signature.txt。测试源码用 python3 -m unittest discover -s android/tests -v，其中 test_api31.py 使用合成的 ZIP 和 ELF，不能代替真实 APK 校验。

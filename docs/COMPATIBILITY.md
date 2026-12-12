@@ -17,7 +17,7 @@
 
 ## 依赖更新依据
 
-2026-12-13 逐个查询社区旧锁，7 个官方地址返回 HTTP 404。按 [Termux 官方索引](https://packages.termux.dev/apt/termux-main/dists/stable/InRelease) 的 2026-12-12 16:07 UTC 版本更新 Node.js、CA 证书、zlib、resolv-conf、ICU、SQLite 和 libffi。下载的 Packages.gz 与索引中 SHA-256 一致，11 个包与锁文件一致。没有独立验证 InRelease 的 PGP 签名。后续若地址轮换，核对官方索引、包依赖、ABI 和哈希后显式更新，禁止忽略哈希差异。
+2026-12-13 逐个查询社区旧锁，7 个官方地址返回 HTTP 404。按 [Termux 官方索引](https://packages.termux.dev/apt/termux-main/dists/stable/InRelease) 的 2026-12-12 16:07 UTC 版本更新 Node.js、CA 证书、zlib、resolv-conf、ICU、SQLite 和 libffi。下载的 Packages.gz 与索引中 SHA-256 一致，11 个包与锁文件一致。已用 OpenPGP.js 6.3.3 和 [Termux 官方自动构建公钥](https://github.com/termux/termux-packages/blob/master/packages/termux-keyring/termux-autobuilds.gpg) 验证 InRelease 签名，指纹为 cc72cf8ba7dbfa0182877d045a897d96e57cf20c。Packages.gz 的 SHA-256 为 6750854316adc81ccbe59df197b6ed7bfb87760c427a8e6891392c1640dbcd35。后续若地址轮换，核对官方索引、包依赖、ABI 和哈希后显式更新，禁止忽略哈希差异。
 
 检查脚本读取最终包中的 ELF 架构、加载段对齐、依赖库名和强导入符号，按随包导出与 NDK API 31 系统桩库的并集匹配。不模拟 Android 链接器查找顺序、符号版本、延迟加载或设备策略。
 
