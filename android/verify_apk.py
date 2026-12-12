@@ -37,13 +37,15 @@ def verify_runtime(server_zip: bytes, runtime_id: bytes) -> None:
     if hashlib.sha256(server_zip).hexdigest().encode() != runtime_id.strip():
         raise ValueError("runtime-id does not match server.zip")
     with zipfile.ZipFile(io.BytesIO(server_zip)) as archive:
+        if bad := archive.testzip():
+            raise ValueError(f"corrupt server entry: {bad}")
         for entry in archive.infolist():
             path = PurePosixPath(entry.filename)
             if path.is_absolute() or ".." in path.parts:
                 raise ValueError(f"unsafe server path: {entry.filename}")
             if path.parts and path.parts[0] in {"data", "profile"}:
                 raise ValueError("profile data must never be packaged")
-            if path.name in {"auth.json", "credentials.json"} or path.name.startswith(".env"):
+            if path.name in {"auth.json", "credentials.json"} or path.name.startswith(".env") or "-credentials.json" in path.name:
                 raise ValueError(f"private file must never be packaged: {entry.filename}")
             with archive.open(entry) as file:
                 is_elf = file.read(4) == b"\x7fELF"
@@ -63,12 +65,22 @@ def verify_apk(apk_path: str, application_id: str) -> int:
             missing.add("res/drawable-nodpi*/app_icon.png")
         if missing:
             raise ValueError(f"missing APK entries: {', '.join(sorted(missing))}")
+        if len(names) != len(apk.namelist()):
+            raise ValueError("duplicate APK entries")
+        if any(name.startswith("lib/") and not name.startswith("lib/arm64-v8a/") for name in names):
+            raise ValueError("unexpected ABI in APK")
         native = sorted(name for name in names if name.startswith("lib/arm64-v8a/") and name.endswith(".so"))
         if not native or "lib/arm64-v8a/libnode.so" not in native:
             raise ValueError("ARM64 Node runtime is missing")
         for name in native:
             load_alignments(apk.read(name))
-        verify_runtime(apk.read("assets/server.zip"), apk.read("assets/runtime-id.txt"))
+        server = apk.read("assets/server.zip")
+        verify_runtime(server, apk.read("assets/runtime-id.txt"))
+        with zipfile.ZipFile(io.BytesIO(server)) as archive:
+            essential = {"server.js", "entry.cjs", "cert.pem", "android-symlinks.json", "LICENSE",
+                         "android-notices/SOURCES.txt", "android-notices/termux-lock.json"}
+            if absent := essential - set(archive.namelist()):
+                raise ValueError(f"missing server files: {sorted(absent)}")
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.]*", application_id):
             raise ValueError("invalid expected application ID")
         return os.path.getsize(apk_path)

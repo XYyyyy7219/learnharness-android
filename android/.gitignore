@@ -5,3 +5,7 @@ app/src/main/assets/server.zip
 app/src/main/assets/runtime-id.txt
 app/src/main/jniLibs/
 runtime/cache/
+__pycache__/
+*.keystore
+*.jks
+*.apk

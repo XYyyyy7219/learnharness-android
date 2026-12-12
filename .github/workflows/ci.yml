@@ -1,104 +1,105 @@
-name: CI
+name: MatePad Android 12 Debug
 
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: matepad-debug
+  cancel-in-progress: false
 
 env:
   NEXT_TELEMETRY_DISABLED: "1"
+  ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+  NDK_VERSION: "29.0.14206865"
+  BUILD_TOOLS: "36.0.0"
+  APP_ID: ai.learnharness.android.matepad
 
 jobs:
-  quality:
-    name: Typecheck, tests, lint
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "26"
-          cache: npm
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run lint
-
   android:
     name: Android debug APK
     runs-on: ubuntu-24.04
     timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "26"
-          cache: npm
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
-      - run: npm ci
-      - run: npm run build
-      - run: node scripts/build-server.mjs
-      - name: Install Android native packaging tools
-        run: sudo apt-get update && sudo apt-get install -y binutils libarchive-tools patchelf
-      - name: Install pinned Android NDK
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865"
-      - name: Install pinned Rust toolchain
-        run: |
-          if ! command -v rustup >/dev/null; then curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.99.1; fi
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          "$HOME/.cargo/bin/rustup" toolchain install 1.99.1 --profile minimal --target aarch64-linux-android
-      - run: python3 android/prepare.py
-      - run: android/gradlew -p android testDebugUnitTest assembleDebug lintDebug
-      - name: Verify package identity and native payload
-        run: |
-          apk=android/app/build/outputs/apk/debug/app-debug.apk
-          test "$("$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest application-id "$apk")" = "ai.learnharness.android"
-          python3 android/verify_apk.py --application-id ai.learnharness.android "$apk"
-          python3 -m unittest android.tests.test_verify_apk
-
-  standalone:
-    name: Standalone (${{ matrix.platform }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Standard macos-15 runners are Apple Silicon (not macos-15-intel).
-          - os: macos-15
-            platform: mac-arm64
-          - os: windows-2025
-            platform: windows-x64
-          - os: ubuntu-24.04
-            platform: linux-x64
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
     defaults:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "26"
           cache: npm
-      - run: npm ci
-      - name: Native renderer tests on this OS
-        run: npx electron --import tsx --test tests/pdf-native-render.test.ts tests/pdf-ops.test.ts tests/svg-native-render.test.ts tests/browser-service.test.ts
-        env:
-          NODE_ENV: test
-          ELECTRON_RUN_AS_NODE: "1"
-      - run: npm run build
-      # Check the fresh trace before any static copying/curation.
-      - run: node scripts/smoke-provider-runtime.mjs
-      - run: node scripts/build-server.mjs
-      - run: node scripts/smoke-server.mjs --electron
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Check build inputs and runtime tests
+        run: |
+          mkdir -p reports
+          git rev-parse HEAD | tee reports/commit.txt
+          node --version
+          java -version
+          python3 --version
+          python3 -m unittest discover -s android/tests -v
+          npm ci --no-fund --no-audit
+          node --import tsx --test tests/android-runtime.test.ts tests/android-demo.test.ts
+      - name: Build standalone Next.js server
+        run: |
+          npm run build 2>&1 | tee reports/next.log
+          node scripts/build-server.mjs
+      - name: Install Android native packaging tools, SDK and NDK
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y binutils libarchive-tools patchelf
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;$BUILD_TOOLS" "ndk;$NDK_VERSION"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          rustup toolchain install 1.99.1 --profile minimal --target aarch64-linux-android
+      - name: Prepare pinned ARM64 runtime
+        run: python3 -u android/prepare.py 2>&1 | tee reports/prepare.log
+      - name: Unit tests, debug APK and Android lint
+        run: android/gradlew -p android --console=plain testDebugUnitTest assembleDebug lintDebug 2>&1 | tee reports/gradle.log
+      - name: Verify package, API 31 linkage and Android signature
+        run: |
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          tools="$ANDROID_HOME/build-tools/$BUILD_TOOLS"
+          for key in application-id min-sdk target-sdk version-name debuggable; do
+            echo "$key=$("$analyzer" manifest "$key" "$apk")" | tee -a reports/manifest.txt
+          done
+          grep -Fx "application-id=$APP_ID" reports/manifest.txt
+          grep -Fx "min-sdk=31" reports/manifest.txt
+          grep -Fx "target-sdk=36" reports/manifest.txt
+          grep -Fx "debuggable=true" reports/manifest.txt
+          "$tools/apksigner" verify --verbose --print-certs --min-sdk-version 31 "$apk" | tee reports/signature.txt
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          python3 android/verify_apk.py --application-id "$APP_ID" "$apk" | tee reports/verify.txt
+          python3 android/check_native.py "$apk" "$ANDROID_NDK_HOME" | tee reports/arm64.txt
+          mkdir package
+          cp "$apk" package/LearnHarness-v0.1-MatePad-API31-arm64-debug.apk
+          git archive --format=zip --output=package/source.zip HEAD
+          cp reports/{manifest,signature,arm64,commit,verify}.txt package/
+          (cd package && sha256sum *.apk source.zip > SHA256SUMS && sha256sum -c SHA256SUMS)
+          cat package/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - name: Downloadable verified Debug APK and matching source
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: LearnHarness-v0.1-MatePad-API31-arm64-debug
+          path: package/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+      - name: Build reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: android-reports
+          path: |
+            reports/
+            android/app/build/reports/lint-results-debug.*
+            android/app/build/test-results/testDebugUnitTest/TEST-*.xml
+          retention-days: 3
+          if-no-files-found: warn

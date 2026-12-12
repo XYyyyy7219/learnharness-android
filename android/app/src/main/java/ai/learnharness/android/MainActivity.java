@@ -25,7 +25,7 @@ public class MainActivity extends Activity {
     private PermissionRequest audioRequest;
     private String exportPath;
     private int exportPickerRequest;
-    private boolean loaded;
+    private boolean pageFailed;
     private static final int MAX_EXPORT = 25 * 1024 * 1024;
 
     @Override public void onCreate(Bundle state) {
@@ -44,33 +44,55 @@ public class MainActivity extends Activity {
         });
         setContentView(root);
         status = new TextView(this);
-        status.setText("Starting LearnHarness…\n\nThe first launch unpacks the app on your phone.");
+        status.setText("正在启动 LearnHarness…");
         status.setTextColor(Color.rgb(230, 230, 230));
         status.setGravity(Gravity.CENTER);
         status.setPadding(32, 32, 32, 32);
         root.addView(status, new FrameLayout.LayoutParams(-1, -1));
-        startForegroundService(new Intent(this, RuntimeService.class));
-        handler.post(this::awaitRuntime);
-        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, () -> {
-            if (web == null) { moveTaskToBack(true); return; }
-            web.evaluateJavascript("(() => { const layer = [...document.querySelectorAll('[data-lh-menu], [role=dialog], [role=menu], [data-testid=chain-table-overlay]')].filter(e=>e.getBoundingClientRect().width>0).at(-1); if(layer) { layer.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})); return true; } const sidebar = document.querySelector('.lh-sidebar'); if(sidebar?.getAttribute('aria-hidden') === 'false') { sidebar.querySelector('[aria-label=\"Close sidebar\"]')?.click(); return true; } return false; })()", consumed -> {
-                if (!"true".equals(consumed)) { if (web.canGoBack()) web.goBack(); else moveTaskToBack(true); }
-            });
+        if (Build.VERSION.SDK_INT >= 33) Api33.register(this);
+    }
+
+    @android.annotation.TargetApi(33)
+    private static class Api33 {
+        static void register(MainActivity activity) {
+            activity.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, activity::handleBack);
+        }
+    }
+
+    @Override public void onBackPressed() { handleBack(); }
+
+    private void handleBack() {
+        WebView current = web;
+        if (current == null) { moveTaskToBack(true); return; }
+        current.evaluateJavascript("(() => { const layers = [...document.querySelectorAll('[data-lh-menu], [role=dialog], [role=menu], [data-testid=chain-table-overlay]')].filter(e=>e.getBoundingClientRect().width>0); const layer = layers[layers.length-1]; if(layer) { layer.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})); return true; } const sidebar = document.querySelector('.lh-sidebar'); if(sidebar?.getAttribute('aria-hidden') === 'false') { sidebar.querySelector('[aria-label=\"Close sidebar\"]')?.click(); return true; } return false; })()", consumed -> {
+            if (web != current || isFinishing() || isDestroyed() || "true".equals(consumed)) return;
+            if (current.canGoBack()) current.goBack();
+            else moveTaskToBack(true);
         });
     }
 
+    private boolean resumed;
+    private final Runnable poll = this::awaitRuntime;
+    private long startDeadline;
+    private String activeToken;
+
     @Override protected void onResume() {
         super.onResume();
+        resumed = true;
         RuntimeService.cancelIdleStop();
-        if (web == null || RuntimeService.ready) return;
-        loaded = false;
-        root.removeView(web);
-        web.destroy();
-        web = null;
-        status.setText("Starting LearnHarness…");
-        status.setVisibility(View.VISIBLE);
-        startForegroundService(new Intent(this, RuntimeService.class));
-        handler.postDelayed(this::awaitRuntime, 250);
+        if (web != null && RuntimeService.ready && RuntimeService.token != null
+                && RuntimeService.token.equals(activeToken)) {
+            handler.post(poll);
+        } else {
+            startWhenVisible();
+        }
+    }
+
+    @Override protected void onPause() {
+        resumed = false;
+        handler.removeCallbacks(poll);
+        super.onPause();
     }
 
     @Override protected void onStop() {
@@ -78,15 +100,47 @@ public class MainActivity extends Activity {
         RuntimeService.requestIdleStop();
     }
 
+    private void startWhenVisible() {
+        if (!resumed || isFinishing() || isDestroyed()) return;
+        handler.removeCallbacks(poll);
+        releaseWebView();
+        status.setOnClickListener(null);
+        status.setText("正在启动 LearnHarness…\n首次启动需解压本地学习服务，请稍候。");
+        status.setVisibility(View.VISIBLE);
+        startDeadline = SystemClock.elapsedRealtime() + 180_000;
+        try {
+            if (!RuntimeService.ready) startForegroundService(new Intent(this, RuntimeService.class));
+            handler.postDelayed(poll, 400);
+        } catch (IllegalStateException | SecurityException error) {
+            showFailure("系统未允许启动前台服务。请在应用前台重试。");
+        }
+    }
+
+    private void showFailure(String detail) {
+        handler.removeCallbacks(poll);
+        status.setText("LearnHarness 启动中断\n\n" + detail + "\n\n点击重试");
+        status.setVisibility(View.VISIBLE);
+        status.setOnClickListener(v -> startWhenVisible());
+    }
+
     private void awaitRuntime() {
-        if (isFinishing() || isDestroyed()) return;
+        if (!resumed || isFinishing() || isDestroyed()) return;
         if (RuntimeService.failure != null) {
-            status.setText("LearnHarness could not start.\n\n" + RuntimeService.failure + "\n\nTap to retry.");
-            status.setOnClickListener(view -> { status.setOnClickListener(null); status.setText("Starting LearnHarness…"); startForegroundService(new Intent(this, RuntimeService.class)); handler.postDelayed(this::awaitRuntime, 500); });
-        } else if (RuntimeService.ready && !loaded) {
-            loaded = true;
-            openApp();
-        } else handler.postDelayed(this::awaitRuntime, 250);
+            showFailure(RuntimeService.failure);
+        } else if (RuntimeService.ready && RuntimeService.token != null) {
+            if (web == null) {
+                activeToken = RuntimeService.token;
+                try { openApp(); }
+                catch (RuntimeException error) {
+                    releaseWebView();
+                    showFailure("系统 WebView 初始化失败 (" + error.getClass().getSimpleName() + ")");
+                    return;
+                }
+            }
+            handler.postDelayed(poll, 3000);
+        } else if (web != null || SystemClock.elapsedRealtime() >= startDeadline) {
+            showFailure("本地服务已停止或启动超时。");
+        } else handler.postDelayed(poll, 250);
     }
 
     private boolean local(Uri uri) {
@@ -102,7 +156,10 @@ public class MainActivity extends Activity {
 
     @SuppressWarnings("SetJavaScriptEnabled")
     private void openApp() {
+        pageFailed = false;
         web = new WebView(this);
+        android.content.pm.PackageInfo engine = WebView.getCurrentWebViewPackage();
+        status.setText("正在加载本地页面…\nWebView " + (engine == null ? "未知" : engine.versionName));
         web.setBackgroundColor(Color.rgb(20, 20, 20));
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -123,7 +180,7 @@ public class MainActivity extends Activity {
                 return true;
             }
             @Override public void onPageFinished(WebView view, String url) {
-                if (!local(Uri.parse(url))) return;
+                if (view != web || pageFailed || !local(Uri.parse(url))) return;
                 status.setVisibility(View.GONE);
                 // The message port is delivered only to the app's main frame, never demo iframes.
                 if (exportPort != null) exportPort.close();
@@ -143,18 +200,16 @@ public class MainActivity extends Activity {
                     view.postWebMessage(new WebMessage(nonce, new WebMessagePort[]{ports[1]}), Uri.parse(RuntimeService.origin)));
             }
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (request.isForMainFrame()) {
-                    status.setVisibility(View.VISIBLE);
-                    status.setText("The local page could not load. Tap to retry.");
-                    status.setOnClickListener(v -> {
-                        if (RuntimeService.ready) web.reload();
-                        else { loaded = false; root.removeView(web); web.destroy(); web = null; startForegroundService(new Intent(MainActivity.this, RuntimeService.class)); handler.postDelayed(MainActivity.this::awaitRuntime, 500); }
-                    });
-                }
+                if (view != web || !request.isForMainFrame()) return;
+                pageFailed = true;
+                showFailure("本地页面加载失败 (WebView " + error.getErrorCode() + ")");
             }
             @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
                 if (isFinishing() || isDestroyed()) return true;
-                recoverRenderer();
+                if (view == web) {
+                    releaseWebView();
+                    startWhenVisible();
+                }
                 return true;
             }
         });
@@ -170,7 +225,7 @@ public class MainActivity extends Activity {
                     connection.setReadTimeout(30000);
                     if (connection.getResponseCode() != 200 || connection.getContentLengthLong() > MAX_EXPORT) throw new IOException("Cannot download this file");
                     byte[] bytes;
-                    try (InputStream input = connection.getInputStream()) { bytes = input.readNBytes(MAX_EXPORT + 1); }
+                    try (InputStream input = connection.getInputStream()) { bytes = StreamIO.readLimited(input, MAX_EXPORT); }
                     String name = URLUtil.guessFileName(url, disposition, mime);
                     runOnUiThread(() -> saveDocument(name, mime, bytes));
                 } catch (IOException error) { runOnUiThread(() -> Toast.makeText(this, "Export failed. Try again.", Toast.LENGTH_LONG).show()); }
@@ -233,7 +288,7 @@ public class MainActivity extends Activity {
                 new Thread(() -> {
                     try (InputStream input = new FileInputStream(staged); OutputStream output = getContentResolver().openOutputStream(destination, "wt")) {
                         if (output == null) throw new IOException("No destination");
-                        input.transferTo(output);
+                        StreamIO.copy(input, output, new byte[16384]);
                         runOnUiThread(() -> Toast.makeText(this, "File saved", Toast.LENGTH_SHORT).show());
                     } catch (IOException error) { runOnUiThread(() -> Toast.makeText(this, "Could not save the file. Try exporting again.", Toast.LENGTH_LONG).show()); }
                     finally { staged.delete(); }
@@ -265,17 +320,12 @@ public class MainActivity extends Activity {
         super.onSaveInstanceState(state);
     }
 
-    private void recoverRenderer() {
+    private void releaseWebView() {
         if (fileCallback != null) { fileCallback.onReceiveValue(null); fileCallback = null; }
         if (audioRequest != null) { audioRequest.deny(); audioRequest = null; }
         if (exportPort != null) { exportPort.close(); exportPort = null; }
         if (web != null) { root.removeView(web); web.destroy(); web = null; }
-        loaded = false;
-        status.setText("LearnHarness is restoring this screen…");
-        status.setVisibility(View.VISIBLE);
-        if (!RuntimeService.ready) startForegroundService(new Intent(this, RuntimeService.class));
-        handler.removeCallbacksAndMessages(null);
-        handler.post(this::awaitRuntime);
+        activeToken = null;
     }
 
     private void pruneStagedExports() {
@@ -287,10 +337,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
-        if (fileCallback != null) fileCallback.onReceiveValue(null);
-        if (audioRequest != null) audioRequest.deny();
-        if (exportPort != null) exportPort.close();
-        if (web != null) { root.removeView(web); web.destroy(); }
+        releaseWebView();
         super.onDestroy();
     }
 }

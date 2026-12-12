@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import urllib.request
 import zipfile
+import time
 
 ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parent
@@ -28,8 +29,19 @@ def run(*args, **kwargs):
 def download(url, file, algorithm, expected):
     if not file.exists():
         temporary = file.with_suffix(".part")
-        urllib.request.urlretrieve(url, temporary)
-        temporary.rename(file)
+        for attempt in range(3):
+            try:
+                print(f"Fetching {file.name} (attempt {attempt + 1})", flush=True)
+                with urllib.request.urlopen(url, timeout=60) as response, temporary.open("wb") as out:
+                    shutil.copyfileobj(response, out)
+                if hashlib.new(algorithm, temporary.read_bytes()).digest() != expected:
+                    raise RuntimeError(f"Checksum mismatch: {file.name}")
+                temporary.replace(file)
+                break
+            except OSError:
+                if attempt == 2:
+                    raise
+                time.sleep(2 ** attempt)
     if hashlib.new(algorithm, file.read_bytes()).digest() != expected:
         raise RuntimeError(f"Checksum mismatch: {file.name}")
 
@@ -174,10 +186,10 @@ def main():
     shutil.copyfile(ROOT / "runtime/termux-lock.json", notices / "termux-lock.json")
     (notices / "SOURCES.txt").write_text(
         "LearnHarness: https://github.com/amosblomqvist/learnharness (AGPL-3.0)\n"
-        "Android port source accompanies the APK.\n"
+        "Android port: https://github.com/vyas-devgna/learnharness-android (Vyas Devgna). Modified sources accompany this build.\n"
         "Termux build recipes and patches: https://github.com/termux/termux-packages\n"
         "Exact binaries and SHA-256 checksums: termux-lock.json\n"
-        "Node.js: https://nodejs.org/dist/v26.13.0/\n"
+        f"Node.js: https://nodejs.org/dist/v{packages['nodejs']['Version']}/\n"
         f"resvg source: https://github.com/yisibl/resvg-js/tree/{RESVG_REV} (MPL-2.0); Cargo.lock accompanies the source.\n"
         "Canvas source/version: package-lock.json in the source archive.\n"
     )

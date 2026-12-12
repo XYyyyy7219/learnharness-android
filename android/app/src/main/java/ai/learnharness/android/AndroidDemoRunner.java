@@ -35,8 +35,7 @@ final class AndroidDemoRunner implements AutoCloseable {
             try (LocalSocket socket = server.accept()) {
                 active = socket;
                 socket.setSoTimeout(10000);
-                byte[] bytes = socket.getInputStream().readNBytes(4 * 1024 * 1024 + 1);
-                if (bytes.length > 4 * 1024 * 1024) throw new IOException("Demo too large");
+                byte[] bytes = StreamIO.readLimited(socket.getInputStream(), 4 * 1024 * 1024);
                 JSONObject request = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
                 CountDownLatch latch = new CountDownLatch(1);
                 AtomicReference<JSONObject> result = new AtomicReference<>(failure("Android demo timed out"));
@@ -54,7 +53,9 @@ final class AndroidDemoRunner implements AutoCloseable {
     @SuppressWarnings("SetJavaScriptEnabled")
     private void execute(JSONObject request, Consumer<JSONObject> reply) {
         if (closed) { reply.accept(failure("Android demo runner stopped")); return; }
-        WebView view = new WebView(context);
+        WebView view;
+        try { view = new WebView(context); }
+        catch (RuntimeException error) { reply.accept(failure("System WebView unavailable")); return; }
         running = view;
         view.getSettings().setJavaScriptEnabled(true);
         view.getSettings().setAllowFileAccess(false);

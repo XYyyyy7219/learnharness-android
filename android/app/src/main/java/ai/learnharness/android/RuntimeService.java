@@ -55,7 +55,11 @@ public class RuntimeService extends Service {
     }
 
     private void checkIdleAndStop() {
-        if (stopping || !ready) return;
+        if (stopping || activityVisible) return;
+        if (!ready) {
+            idleHandler.postDelayed(idleCheck, ACTIVE_RECHECK_MS);
+            return;
+        }
         new Thread(() -> {
             boolean idle = false;
             try {
@@ -66,9 +70,13 @@ public class RuntimeService extends Service {
                 JSONObject activity = getJson("/api/activity");
                 idle &= activity.optJSONArray("jobs") != null && activity.optJSONArray("jobs").length() == 0;
                 idle &= activity.optJSONArray("extractions") != null && activity.optJSONArray("extractions").length() == 0;
-            } catch (Exception ignored) { /* Stay alive if the status check is uncertain. */ }
-            if (idle && !activityVisible) stopSelf();
-            else idleHandler.postDelayed(idleCheck, ACTIVE_RECHECK_MS);
+            } catch (Exception ignored) { idle = false; }
+            boolean canStop = idle;
+            idleHandler.post(() -> {
+                if (stopping || activityVisible) return;
+                if (canStop) stopSelf();
+                else idleHandler.postDelayed(idleCheck, ACTIVE_RECHECK_MS);
+            });
         }, "learnharness-idle-check").start();
     }
 
@@ -80,7 +88,7 @@ public class RuntimeService extends Service {
             connection.setReadTimeout(5000);
             if (connection.getResponseCode() != 200) throw new IOException("status unavailable");
             try (InputStream input = connection.getInputStream()) {
-                return new JSONObject(new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+                return new JSONObject(new String(StreamIO.readLimited(input, 8 * 1024 * 1024), java.nio.charset.StandardCharsets.UTF_8));
             }
         } finally { connection.disconnect(); }
     }
@@ -133,17 +141,35 @@ public class RuntimeService extends Service {
                 finally { if (connection != null) connection.disconnect(); }
                 Thread.sleep(250);
             }
-            if (!ready && !stopping) throw new IOException("The local server did not start. Reopen the app to retry.");
+            if (!ready && !stopping) {
+                String detail = process.isAlive() ? "timeout" : "exit " + process.exitValue();
+                throw new IOException("Node.js 启动失败 (" + detail + ") " + startupHint());
+            }
             int status = process.waitFor();
             if (!stopping) throw new IOException("The local server stopped (" + status + "). Reopen the app to retry.");
         } catch (Exception error) {
-            if (!stopping) { failure = error.getMessage(); stopSelf(); }
+            if (!stopping) {
+                ready = false;
+                failure = error.getMessage() == null ? "Local runtime unavailable" : error.getMessage();
+                stopSelf();
+            }
         }
+    }
+
+    // Only surface fixed diagnostic categories. The runtime log may contain private data.
+    private String startupHint() {
+        try (InputStream log = new FileInputStream(new File(getCacheDir(), "runtime.log"))) {
+            String text = new String(StreamIO.readLimited(log, 64 * 1024), java.nio.charset.StandardCharsets.UTF_8);
+            if (text.contains("CANNOT LINK EXECUTABLE") || text.contains("dlopen failed")) return "原生库加载失败";
+            if (text.contains("EADDRINUSE")) return "本机端口已被占用";
+            if (text.contains("MODULE_NOT_FOUND")) return "缺少运行模块";
+        } catch (IOException ignored) { }
+        return "";
     }
 
     private File installServer() throws IOException {
         String id;
-        try (InputStream input = getAssets().open("runtime-id.txt")) { id = new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).trim(); }
+        try (InputStream input = getAssets().open("runtime-id.txt")) { id = new String(StreamIO.readLimited(input, 128), java.nio.charset.StandardCharsets.UTF_8).trim(); }
         if (!id.matches("[0-9a-f]{64}")) throw new IOException("Invalid runtime package");
         File root = new File(getFilesDir(), "runtime");
         File target = new File(root, id);
@@ -154,6 +180,7 @@ public class RuntimeService extends Service {
         if (!staging.mkdirs()) throw new IOException("Cannot unpack the app");
         try (ZipInputStream zip = new ZipInputStream(getAssets().open("server.zip"))) {
             ZipEntry entry;
+            byte[] buffer = new byte[32 * 1024];
             String prefix = staging.getCanonicalPath() + File.separator;
             while ((entry = zip.getNextEntry()) != null) {
                 File destination = new File(staging, entry.getName());
@@ -162,12 +189,12 @@ public class RuntimeService extends Service {
                 else {
                     File parent = destination.getParentFile();
                     if (!parent.isDirectory() && !parent.mkdirs()) throw new IOException("Cannot create runtime directory");
-                    try (OutputStream output = new FileOutputStream(destination)) { zip.transferTo(output); }
+                    try (OutputStream output = new FileOutputStream(destination)) { StreamIO.copy(zip, output, buffer); }
                 }
                 zip.closeEntry();
             }
         }
-        if (!new File(staging, "server.js").isFile()) throw new IOException("Incomplete runtime package");
+        if (!new File(staging, "server.js").isFile() || !new File(staging, "entry.cjs").isFile()) throw new IOException("Incomplete runtime package");
         if (!new File(staging, ".ready").createNewFile() || !staging.renameTo(target)) throw new IOException("Cannot finish app installation");
         File[] older = root.listFiles();
         if (older != null) for (File old : older) if (!old.equals(target)) deleteTree(old);
