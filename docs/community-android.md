@@ -1,3 +1,5 @@
+> 社区版历史说明，适用于 23b7d4c1。MatePad 版的系统要求、包名和安装步骤见[当前说明](../README.md)。
+
 # Android build and installation
 
 LearnHarness for Android runs the existing LearnHarness server and interface locally on an ARM64 phone. It needs no desktop server, Termux app or ADB connection after installation. Provider requests still use the provider configured in the app and require internet access.

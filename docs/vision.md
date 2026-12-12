@@ -2,7 +2,7 @@
 
 > **Historical design record, not current implementation documentation.**
 > The original decisions and plans below may be superseded or unimplemented.
-> See [Architecture](architecture.md) and [Development](development.md) for the
+> See [Architecture](community-architecture.md) and [Development](community-development.md) for the
 > shipped system and current development guidance.
 
 Living document. Started 2026-08-22, capturing the current vision and all agreed decisions. Amend as things evolve.

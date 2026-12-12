@@ -2,7 +2,7 @@
 
 > **Historical design record, not current implementation documentation.**
 > The original decisions below may be superseded or unimplemented.
-> See [Architecture](architecture.md) and [Development](development.md) for the
+> See [Architecture](community-architecture.md) and [Development](community-development.md) for the
 > shipped agent structure and current development guidance.
 
 Shared understanding reached 2026-09-11 (user + master session). This is the

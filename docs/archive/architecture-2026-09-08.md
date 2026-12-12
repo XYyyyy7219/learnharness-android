@@ -1,4 +1,4 @@
-# ⚠️ ARCHIVED — superseded 2026-09-18. Read [`docs/architecture.md`](../architecture.md) instead.
+# ⚠️ ARCHIVED — superseded 2026-09-18. Read [`docs/architecture.md`](../community-architecture.md) instead.
 
 This is the pre-audit architecture spec (last maintained 2026-09-08). It was superseded after a full-code audit found it drifted from the as-built system; it is retained for history only — **do not trust it as a spec, do not update it**.
 

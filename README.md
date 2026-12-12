@@ -1,39 +1,19 @@
-<p align="center">
-  <img src="android/app/src/main/res/drawable-nodpi/app_icon.png" alt="LearnHarness app icon" width="112">
-</p>
+# LearnHarness for Android · MatePad 11 个人原型
 
-<h1 align="center">LearnHarness for Android</h1>
+V0.1 用来验证华为 MatePad 11（DBY-W09）能否独立打开 LearnHarness、读写测试文件并保留本机设置。目标为 Android 12 / API 31，限 arm64-v8a。设备上运行本地 Node.js 服务，电脑可以关机。云端模型仍需联网。
 
-<p align="center">An unofficial, standalone Android adaptation of <a href="https://github.com/amosblomqvist/learnharness">LearnHarness</a>, created by <a href="https://github.com/amosblomqvist">Amos Blomqvist</a>.</p>
+**首次试装请先读 [平板测试步骤](docs/TESTING.md)。** 这是临时签名的 Debug 包，请只用空白配置和测试文件。无需登录、安装 Termux 或连接 Google Play 服务。主页提示设置模型属于预期。社区英文界面和 0.4.1 学习引擎仍在使用，个人版教学规则、中文界面及 PDF Reader 尚未迁入。
 
-The Android app packages LearnHarness's existing learning engine and interface in a native Android host. After installation, it runs on the phone without a computer or a remote LearnHarness server. Model features require internet access and a provider connection configured in Settings.
+## 项目入口
 
-## Compatibility
+| 需要了解 | 文档 |
+| --- | --- |
+| 对应安装包、实测状态、下一步 | [交接记录](docs/HANDOVER.md) · [变更记录](docs/CHANGELOG.md) |
+| 谁负责启动、展示和保存 | [架构](docs/ARCHITECTURE.md) |
+| Android 12 兼容性和风险 | [兼容性清单](docs/COMPATIBILITY.md) |
+| 如何重建、验签和看日志 | [开发流程](docs/DEVELOPMENT.md) · [手动构建](https://github.com/XYyyyy7219/learnharness-android/actions/workflows/ci.yml) |
+| 后续里程碑 | [路线图](docs/ROADMAP.md) |
 
-- Android 13 or newer
-- ARM64 (`arm64-v8a`) phones
-- The app was tested on a Xiaomi 2411DRN47I running Android 16. Other devices have not been verified.
+## 来源与许可
 
-## What works
-
-- Adaptive lessons, practice, chat history and the learning graph
-- Provider sign-in, including a ChatGPT subscription connection
-- Local file import and export through Android's document picker
-- Interactive demo checks in a separate, restricted WebView
-- Layouts adapted for narrow screens, with Android keyboard and Back navigation support
-
-This adaptation adds no API-key billing or paid service. Your chosen provider may have its own account, subscription or usage terms. Records and provider connections are kept in the app's private storage; uninstalling the app erases them.
-
-## Build and install
-
-See [Android build and installation](docs/android.md) for Linux prerequisites, source setup, install steps and known limits. The current project provides a debug-signed direct-install build process; it is not a Play Store release.
-
-## Upstream and credits
-
-LearnHarness's learning engine, web interface and Android app icon come from the upstream project by **Amos Blomqvist**. This repository contains an independent Android adaptation maintained by **Vyas Devgna**. It is not an official release and is not endorsed by the upstream developer. See [CREDITS.md](CREDITS.md) and the [upstream repository](https://github.com/amosblomqvist/learnharness).
-
-Showcase thread: [LearnHarness for Android on the upstream repository](https://github.com/amosblomqvist/learnharness/discussions/472).
-
-## License
-
-The source is distributed under the [GNU Affero General Public License v3.0](LICENSE), following the upstream project.
+[Amos Blomqvist](https://github.com/amosblomqvist/learnharness) 创建了 LearnHarness，提供原始学习引擎、界面与图标。[Vyas Devgna](https://github.com/vyas-devgna/learnharness-android/tree/23b7d4c1910b48002e952a443b43ead29962ed37) 完成了非官方 Android 移植。本仓库是个人修改版，保留社区 Git 历史、[贡献说明](CREDITS.md)、[社区原说明](docs/community-readme.md) 和 [AGPL-3.0 许可证](LICENSE)。第三方依赖保留各自的许可。随内部构建提供对应提交的源码归档，未发布公开 Release。

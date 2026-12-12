@@ -2,7 +2,7 @@
 
 > **Historical design record, not current runtime documentation.**
 > The original status and design below may be superseded or unimplemented.
-> See [Architecture](architecture.md) and [Development](development.md) for the
+> See [Architecture](community-architecture.md) and [Development](community-development.md) for the
 > shipped Pi runtime and current development guidance.
 
 Date: 2026-09-12. Status: PLANNED (facts verified, awaiting go).

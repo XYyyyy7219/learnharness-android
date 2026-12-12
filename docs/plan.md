@@ -2,7 +2,7 @@
 
 > **Historical build plan, not a current implementation or execution runbook.**
 > The original waves and checkboxes below may be superseded or unimplemented.
-> See [Architecture](architecture.md) and [Development](development.md) for the
+> See [Architecture](community-architecture.md) and [Development](community-development.md) for the
 > shipped system and current development guidance.
 
 Execution plan for `docs/vision.md`. Section references (§) point into that document. Not exact — a dependency-ordered wave structure with verification gates. Written 2026-08-22.
